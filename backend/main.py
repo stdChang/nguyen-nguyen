@@ -412,10 +412,12 @@ def get_customer_by_id(customer_id: str, start: str = "2022-01-01", end: str = "
     """
     Get a specific customer by ID with their purchase history.
 
-    Returns customer details and total orders/spending for the date range.
+    Returns customer details, total orders/spending for the date range, and monthly order history.
     """
     try:
         conn = get_connection()
+
+        # Get customer summary
         results = execute_query(conn, """
             SELECT
                 c.customer_id,
@@ -437,13 +439,39 @@ def get_customer_by_id(customer_id: str, start: str = "2022-01-01", end: str = "
             raise HTTPException(status_code=404, detail=f"Customer {customer_id} not found")
 
         row = results[0]
+
+        # Get monthly order history for this customer
+        monthly_orders = execute_query(conn, """
+            SELECT
+                TO_CHAR(TO_DATE(d.year || '-' || LPAD(d.month, 2, '0') || '-01', 'YYYY-MM-DD'), 'YYYY-MM') AS month,
+                d.month_name,
+                COUNT(DISTINCT o.order_id) AS order_count,
+                SUM(o.amount) AS revenue
+            FROM fact_orders o
+            JOIN dim_date d ON o.date_key = d.date_key
+            WHERE o.customer_id = ?
+              AND o.status IN ('delivered', 'shipped')
+              AND o.order_date BETWEEN ? AND ?
+            GROUP BY d.year, d.month, d.month_name
+            ORDER BY d.year DESC, d.month DESC
+        """, (customer_id, start, end))
+
         return {
             "customer_id": row["customer_id"],
             "name": row["name"],
             "city": row["city"],
             "state": row["state"],
             "total_orders": row["total_orders"] or 0,
-            "total_spent": round(row["total_spent"] or 0, 2)
+            "total_spent": round(row["total_spent"] or 0, 2),
+            "monthly_orders": [
+                {
+                    "month": m["month"],
+                    "month_name": m["month_name"],
+                    "order_count": int(m["order_count"]),
+                    "revenue": round(float(m["revenue"]), 2)
+                }
+                for m in monthly_orders
+            ]
         }
     except HTTPException:
         raise
