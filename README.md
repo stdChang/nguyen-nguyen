@@ -1,26 +1,38 @@
 # NovaCart Account Dashboard
 ### HC&D Associates Capstone — App Developer + App Consultant
 
-Your starting point for the NovaCart Account Dashboard capstone. The infrastructure is already set up. Your job is to implement the API endpoints and the frontend UI.
+A full-stack analytics dashboard for NovaCart account managers. Built with FastAPI (Python) on the backend and React 18 on the frontend, backed by either SQLite (local dev) or Snowflake (SPCS deployment).
 
 ---
 
 ## What's in this repo
 
 ```
-backend/          Python + FastAPI API skeleton
-  main.py         ← Your main work — implement the 5 TODO endpoints
-  connection.py   ← Already done — handles local dev + SPCS automatically
+backend/          Python + FastAPI REST API
+  main.py         ← All API endpoints (implemented)
+  connection.py   ← Handles local SQLite + SPCS Snowflake automatically
   requirements.txt
   Dockerfile
 
-frontend/         React 18 frontend skeleton
-  src/pages/      ← Your main work — implement the UI in these 3 files
-    OrdersView.js
-    ProductsView.js
-    CustomersView.js
-  src/components/ ← Already done — Navbar, ServiceStatus
-  src/utils/      ← Already done — api.js, ThemeContext.js
+frontend/         React 18 frontend
+  src/pages/
+    LoginView.js        ← Login / authentication entry point
+    OrdersView.js       ← Stat cards, monthly revenue chart, cities chart
+    ProductsView.js     ← Products bar chart + sortable products table
+    CustomersView.js    ← Sortable customers table
+  src/components/
+    Navbar.js
+    ServiceStatus.js
+    GlobalSearch.js
+    ChartExportMenu.js
+    CustomerDetailModal.js
+    ProductDetailModal.js
+    ProtectedRoute.js
+  src/contexts/
+    DataContext.js
+  src/utils/
+    api.js, auth.js, AuthContext.js
+    ThemeContext.js, exportUtils.js, dateValidation.js
   Dockerfile
 
 router/           NGINX reverse proxy — do not modify
@@ -40,7 +52,7 @@ build-and-push.sh   ← Run this on Day 4 to deploy to SPCS
 ```bash
 cd backend
 cp .env.example .env
-# No changes needed — DATA_BACKEND=sqlite works out of the box
+# Default: DATA_BACKEND=sqlite — works out of the box
 
 pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
@@ -58,46 +70,36 @@ curl http://localhost:8000/health
 ```bash
 cd frontend
 cp .env.example .env
+# Default: REACT_APP_CLIENT_VALIDATION=Snowflake
+# For local dev without auth, change to: REACT_APP_CLIENT_VALIDATION=Dev
 
 npm install
 npm start
 # Opens at http://localhost:3000
 ```
 
+> **Note:** When `REACT_APP_CLIENT_VALIDATION=Dev`, the frontend auto-connects without a login prompt. Set `CLIENT_VALIDATION=Dev` in the backend `.env` as well so CORS headers are added.
+
 ---
 
-## Your Work
+## API Endpoints
 
-### App Developer
+All endpoints live under the `/franchise` prefix.
 
-**Backend** — open `backend/main.py` and implement the 5 endpoints:
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/health` | Service health check + DB connection status |
+| `GET` | `/authorize` | SPCS OAuth — returns authenticated user identity |
+| `GET` | `/franchise/summary` | Total revenue, orders, unique customers, date range |
+| `GET` | `/franchise/orders` | Monthly order volume and revenue (`?start=&end=`) |
+| `GET` | `/franchise/products` | Top 10 products by revenue (`?start=&end=`) |
+| `GET` | `/franchise/customers` | Top 20 customers by revenue (`?start=&end=`) |
+| `GET` | `/franchise/cities` | Revenue grouped by city and state (`?start=&end=`) |
+| `GET` | `/franchise/customer/{id}` | Single customer details + purchase history |
+| `GET` | `/franchise/product/{id}` | Single product details + sales data |
+| `GET` | `/franchise/search` | Search customers and products (`?query=&limit=`) |
 
-| Endpoint | Description |
-|---|---|
-| `GET /franchise/summary` | Total revenue, orders, unique customers |
-| `GET /franchise/orders` | Monthly order volume and revenue |
-| `GET /franchise/products` | Top 10 products by revenue |
-| `GET /franchise/customers` | Top 20 customers by revenue |
-| `GET /franchise/cities` | Revenue by city and state |
-
-Each endpoint has a `TODO` comment with hints and the expected response format.
-
-**Frontend** — open the three files in `frontend/src/pages/` and implement the UI:
-
-| File | What to build |
-|---|---|
-| `OrdersView.js` | Stat cards + monthly revenue chart + cities chart |
-| `ProductsView.js` | Products bar chart + products table |
-| `CustomersView.js` | Sortable customers table |
-
-Each file has `TODO` comments explaining exactly what to build and which data is available.
-
-### App Consultant
-
-- Write the requirements document before any code is written (end of Day 1)
-- Validate each endpoint against requirements before marking it done
-- Write the Solution Design Document by Day 4
-- Prepare and lead the client presentation on Day 5
+Revenue calculations use `status IN ('delivered', 'shipped')` throughout.
 
 ---
 
@@ -119,7 +121,14 @@ dim_date       date_key, full_date, year, quarter, month,
                month_name, day_of_week, is_weekend
 ```
 
-Use `status IN ('delivered', 'shipped')` for revenue calculations.
+---
+
+## App Consultant Responsibilities
+
+- Write the requirements document before any code is written (end of Day 1)
+- Validate each endpoint against requirements before marking it done
+- Write the Solution Design Document by Day 4
+- Prepare and lead the client presentation on Day 5
 
 ---
 
@@ -136,15 +145,27 @@ bash build-and-push.sh
 
 Then notify your facilitator — they will deploy your services and give you the public URL.
 
+For Snowflake connectivity, fill in the Snowflake section of `backend/.env`:
+
+```bash
+SNOWFLAKE_ACCOUNT=your_account.your_region
+SNOWFLAKE_USERNAME=YOUR_USERNAME
+SNOWFLAKE_ROLE=NOVACART_APP_ROLE
+SNOWFLAKE_WAREHOUSE=NOVACART_APP_WH
+SNOWFLAKE_DATABASE=NOVACART_DB
+SNOWFLAKE_SCHEMA=APP
+SNOWFLAKE_PRIVATE_KEY_PATH=/path/to/rsa_key.p8
+```
+
 ---
 
 ## Troubleshooting
 
-**`501 Not implemented` error** — Expected. Those are the endpoints you need to build.
+**Backend can't find the database** — Run `uvicorn` from inside the `backend/` directory, or verify `SQLITE_PATH=../data/novacart_gold.db` in your `.env`.
 
-**Backend can't find the database** — Run `uvicorn` from inside the `backend/` directory.
+**CORS error in browser** — Set `CLIENT_VALIDATION=Dev` in `backend/.env` and `REACT_APP_CLIENT_VALIDATION=Dev` in `frontend/.env`.
 
-**CORS error in browser** — Make sure `CLIENT_VALIDATION=Dev` in your backend `.env`.
+**Login screen appears in Dev mode** — Make sure `REACT_APP_CLIENT_VALIDATION=Dev` is set in `frontend/.env` (not just the backend).
 
 **`snow` command not found** — Run:
 ```bash

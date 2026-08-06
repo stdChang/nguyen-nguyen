@@ -2,10 +2,10 @@
 
 ## Overview
 
-This document covers the implementation of **all franchise API endpoints** for the NovaCart Account Dashboard. All endpoints are now fully implemented and ready for testing.
+This document covers the implementation of **all franchise API endpoints** for the NovaCart Account Dashboard. All endpoints are fully implemented and ready for testing.
 
-**Implementation Date:** 2026-08-04  
-**Total Endpoints:** 7 (2 utility + 5 franchise data endpoints)
+**Implementation Date:** 2026-08-04
+**Total Endpoints:** 10 (2 utility + 8 franchise data endpoints)
 
 ---
 
@@ -19,10 +19,13 @@ This document covers the implementation of **all franchise API endpoints** for t
 6. [Endpoint 5: GET /franchise/orders](#endpoint-5-get-franchiseorders)
 7. [Endpoint 6: GET /franchise/customers](#endpoint-6-get-franchisecustomers)
 8. [Endpoint 7: GET /franchise/cities](#endpoint-7-get-franchisecities)
-9. [Testing All Endpoints](#testing-all-endpoints)
-10. [Common Business Rules](#common-business-rules)
-11. [Error Handling](#error-handling)
-12. [Next Steps](#next-steps)
+9. [Endpoint 8: GET /franchise/customer/{id}](#endpoint-8-get-franchisecustomerid)
+10. [Endpoint 9: GET /franchise/product/{id}](#endpoint-9-get-franchiseproductid)
+11. [Endpoint 10: GET /franchise/search](#endpoint-10-get-franchisesearch)
+12. [Testing All Endpoints](#testing-all-endpoints)
+13. [Common Business Rules](#common-business-rules)
+14. [Error Handling](#error-handling)
+15. [Next Steps](#next-steps)
 
 ---
 
@@ -30,26 +33,29 @@ This document covers the implementation of **all franchise API endpoints** for t
 
 ### Status: ✅ All Endpoints Complete
 
-| Endpoint | Status | Difficulty | Time | Lines |
-|----------|--------|------------|------|-------|
-| `/health` | ✅ Pre-implemented | N/A | N/A | 75-97 |
-| `/authorize` | ✅ Pre-implemented | N/A | N/A | 102-120 |
-| `/franchise/summary` | ✅ Implemented | ⭐ Easiest | 5 min | 125-172 |
-| `/franchise/products` | ✅ Implemented | ⭐⭐ Easy | 10 min | 201-238 |
-| `/franchise/orders` | ✅ Implemented | ⭐⭐ Easy | 10 min | 174-217 |
-| `/franchise/customers` | ✅ Implemented | ⭐⭐⭐ Medium | 15 min | 240-277 |
-| `/franchise/cities` | ✅ Implemented | ⭐⭐⭐ Medium | 15 min | 280-317 |
-
-**Total Implementation Time:** ~55 minutes for all 5 franchise endpoints
+| Endpoint | Status | Description |
+|----------|--------|-------------|
+| `/health` | ✅ Implemented | Service health check + DB status |
+| `/authorize` | ✅ Implemented | SPCS OAuth identity |
+| `/franchise/summary` | ✅ Implemented | Overview stats (revenue, orders, customers) |
+| `/franchise/orders` | ✅ Implemented | Monthly order volume and revenue |
+| `/franchise/products` | ✅ Implemented | Top 10 products by revenue |
+| `/franchise/customers` | ✅ Implemented | Top 20 customers by revenue |
+| `/franchise/cities` | ✅ Implemented | Revenue grouped by city/state |
+| `/franchise/customer/{id}` | ✅ Implemented | Single customer detail + history |
+| `/franchise/product/{id}` | ✅ Implemented | Single product detail + sales data |
+| `/franchise/search` | ✅ Implemented | Search across customers and products |
 
 ### Key Features Implemented
 
-- ✅ Date range filtering on all franchise endpoints
-- ✅ Revenue calculations exclude pending/cancelled orders
-- ✅ Error handling with try-except blocks
-- ✅ Proper response formatting (rounded decimals, proper types)
+- ✅ Date range filtering on all relevant franchise endpoints
+- ✅ Revenue calculations exclude pending/cancelled/returned orders
+- ✅ Error handling with try-except blocks on every endpoint
+- ✅ Proper response formatting (rounded decimals, explicit types)
 - ✅ SQL parameterization for security
 - ✅ Backend abstraction (SQLite/Snowflake compatible)
+- ✅ Detail endpoints for individual customer and product lookup
+- ✅ Full-text search across customers and products
 
 ---
 
@@ -215,15 +221,17 @@ WHERE status IN ('delivered', 'shipped')
 ```json
 [
   {
-    "product_name": "Wireless Mouse",
+    "product_id": "P001",
+    "name": "Wireless Mouse",
     "category": "Electronics",
-    "quantity_sold": 1250,
+    "units_sold": 1250,
     "revenue": 37450.00
   },
   {
-    "product_name": "USB-C Cable",
+    "product_id": "P002",
+    "name": "USB-C Cable",
     "category": "Accessories",
-    "quantity_sold": 2100,
+    "units_sold": 2100,
     "revenue": 31500.00
   }
 ]
@@ -233,10 +241,11 @@ WHERE status IN ('delivered', 'shipped')
 
 ```sql
 SELECT
-    p.name AS product_name,
+    p.product_id,
+    p.name,
     p.category,
-    SUM(o.quantity) AS quantity_sold,
-    SUM(o.amount) AS revenue
+    SUM(o.quantity) AS units_sold,
+    SUM(o.amount)   AS revenue
 FROM fact_orders o
 JOIN dim_product p ON o.product_id = p.product_id
 WHERE o.status IN ('delivered', 'shipped')
@@ -376,16 +385,20 @@ const data = await api.getOrders(startDate, endDate);
 ```json
 [
   {
-    "customer_name": "John Smith",
-    "country": "San Francisco, CA",
-    "order_count": 23,
-    "total_revenue": 3450.75
+    "customer_id": "C001",
+    "name": "John Smith",
+    "city": "San Francisco",
+    "state": "CA",
+    "total_orders": 23,
+    "total_spent": 3450.75
   },
   {
-    "customer_name": "Jane Doe",
-    "country": "New York, NY",
-    "order_count": 18,
-    "total_revenue": 2980.50
+    "customer_id": "C002",
+    "name": "Jane Doe",
+    "city": "New York",
+    "state": "NY",
+    "total_orders": 18,
+    "total_spent": 2980.50
   }
 ]
 ```
@@ -394,25 +407,27 @@ const data = await api.getOrders(startDate, endDate);
 
 ```sql
 SELECT
-    c.name AS customer_name,
-    c.addr_city || ', ' || c.addr_state AS country,
-    COUNT(DISTINCT o.order_id) AS order_count,
-    SUM(o.amount) AS total_revenue
+    c.customer_id,
+    c.name,
+    c.addr_city  AS city,
+    c.addr_state AS state,
+    COUNT(DISTINCT o.order_id) AS total_orders,
+    SUM(o.amount)              AS total_spent
 FROM fact_orders o
 JOIN dim_customer c ON o.customer_id = c.customer_id
 WHERE c.is_current = 1
   AND o.status IN ('delivered', 'shipped')
   AND o.order_date BETWEEN ? AND ?
 GROUP BY c.customer_id, c.name, c.addr_city, c.addr_state
-ORDER BY total_revenue DESC
+ORDER BY total_spent DESC
 LIMIT 20
 ```
 
 ### Business Rules
 
-- ✅ Returns **top 20 customers** by revenue (descending)
+- ✅ Returns **top 20 customers** by total spend (descending)
 - ✅ **Must filter `is_current = 1`** (SCD Type 2 handling)
-- ✅ Location format: **"City, State"** for US data
+- ✅ Returns `city` and `state` as separate fields
 - ✅ Groups by customer to aggregate all their orders
 - ✅ Only delivered/shipped orders
 
@@ -427,8 +442,9 @@ const data = await api.getCustomers(startDate, endDate);
 
 **Displays:**
 - Top 20 customers table
-- Columns: Customer Name, Country, Order Count, Total Spent
-- Sortable by any column (frontend feature)
+- Columns: Name, City, State, Total Orders, Total Spent
+- Sortable by any column
+- Clicking a row opens `CustomerDetailModal`
 
 ---
 
@@ -460,12 +476,14 @@ const data = await api.getCustomers(startDate, endDate);
 ```json
 [
   {
-    "country": "San Francisco, CA",
+    "city": "San Francisco",
+    "state": "CA",
     "order_count": 1250,
     "revenue": 185000.00
   },
   {
-    "country": "New York, NY",
+    "city": "New York",
+    "state": "NY",
     "order_count": 980,
     "revenue": 142000.00
   }
@@ -476,9 +494,10 @@ const data = await api.getCustomers(startDate, endDate);
 
 ```sql
 SELECT
-    c.addr_city || ', ' || c.addr_state AS country,
+    c.addr_city  AS city,
+    c.addr_state AS state,
     COUNT(DISTINCT o.order_id) AS order_count,
-    SUM(o.amount) AS revenue
+    SUM(o.amount)              AS revenue
 FROM fact_orders o
 JOIN dim_customer c ON o.customer_id = c.customer_id
 WHERE c.is_current = 1
@@ -490,21 +509,11 @@ ORDER BY revenue DESC
 
 ### Business Rules
 
-- ✅ Groups by **city and state** (not country)
-- ✅ Location format: **"City, State"** (e.g., "San Francisco, CA")
+- ✅ Groups by **city and state** as separate fields
 - ✅ **Must filter `is_current = 1`** for current customer records
 - ✅ Sorted by revenue descending (highest at top)
 - ✅ Only delivered/shipped orders
-
-### Important Note
-
-⚠️ **Endpoint Naming Discrepancy:**
-- **Code:** `/franchise/cities`
-- **PRD:** Refers to `/franchise/countries`
-- **Data:** Contains US city/state information formatted as "City, State"
-- **Frontend:** Expects field name `country` (not `city`)
-
-This endpoint is correctly implemented to match the frontend expectations.
+- ✅ No row limit — returns all locations
 
 ### Frontend Integration
 
@@ -512,12 +521,224 @@ This endpoint is correctly implemented to match the frontend expectations.
 
 **Usage:**
 ```javascript
-const data = await api.getCountries(startDate, endDate);
+const data = await api.getCities(startDate, endDate);
 ```
 
 **Displays:**
-- Revenue by country horizontal bar chart (Recharts)
+- Revenue by city horizontal bar chart (Recharts)
 - Sorted by revenue (highest at top)
+
+---
+
+---
+
+## Endpoint 8: GET /franchise/customer/{id}
+
+### Status: ✅ Implemented
+
+**Purpose:** Retrieve a single customer's profile and purchase summary for a date range.
+
+### Specification
+
+| Property | Value |
+|----------|-------|
+| **Method** | GET |
+| **Path** | `/franchise/customer/{customer_id}` |
+| **Path Parameter** | `customer_id` — customer ID string (e.g., `C001`) |
+| **Query Parameters** | `start`, `end` (optional) |
+| **Frontend** | `CustomerDetailModal` |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Format |
+|-----------|------|----------|---------|--------|
+| `start` | string | No | 2022-01-01 | YYYY-MM-DD |
+| `end` | string | No | 2022-12-31 | YYYY-MM-DD |
+
+### Response Schema
+
+```json
+{
+  "customer_id": "C001",
+  "name": "Alice Johnson",
+  "city": "Austin",
+  "state": "TX",
+  "total_orders": 14,
+  "total_spent": 1240.50
+}
+```
+
+Returns **HTTP 404** if the customer ID does not exist.
+
+### SQL Query
+
+```sql
+SELECT
+    c.customer_id,
+    c.name,
+    c.addr_city  AS city,
+    c.addr_state AS state,
+    COUNT(DISTINCT o.order_id) AS total_orders,
+    SUM(o.amount)              AS total_spent
+FROM dim_customer c
+LEFT JOIN fact_orders o ON c.customer_id = o.customer_id
+    AND o.status IN ('delivered', 'shipped')
+    AND o.order_date BETWEEN ? AND ?
+WHERE c.is_current = 1
+  AND c.customer_id = ?
+GROUP BY c.customer_id, c.name, c.addr_city, c.addr_state
+```
+
+### Business Rules
+
+- ✅ Uses `LEFT JOIN` so customers with zero orders in the range still return
+- ✅ `total_orders` and `total_spent` will be `0` when no matching orders exist
+- ✅ Filters `is_current = 1` (SCD Type 2)
+- ✅ Returns 404 if `customer_id` not found
+
+---
+
+## Endpoint 9: GET /franchise/product/{id}
+
+### Status: ✅ Implemented
+
+**Purpose:** Retrieve a single product's details and sales data for a date range.
+
+### Specification
+
+| Property | Value |
+|----------|-------|
+| **Method** | GET |
+| **Path** | `/franchise/product/{product_id}` |
+| **Path Parameter** | `product_id` — product ID string (e.g., `P001`) |
+| **Query Parameters** | `start`, `end` (optional) |
+| **Frontend** | `ProductDetailModal` |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Format |
+|-----------|------|----------|---------|--------|
+| `start` | string | No | 2022-01-01 | YYYY-MM-DD |
+| `end` | string | No | 2022-12-31 | YYYY-MM-DD |
+
+### Response Schema
+
+```json
+{
+  "product_id": "P001",
+  "name": "Wireless Headphones",
+  "category": "Electronics",
+  "units_sold": 342,
+  "revenue": 30578.58
+}
+```
+
+Returns **HTTP 404** if the product ID does not exist.
+
+### SQL Query
+
+```sql
+SELECT
+    p.product_id,
+    p.name,
+    p.category,
+    COALESCE(SUM(o.quantity), 0) AS units_sold,
+    COALESCE(SUM(o.amount),   0) AS revenue
+FROM dim_product p
+LEFT JOIN fact_orders o ON p.product_id = o.product_id
+    AND o.status IN ('delivered', 'shipped')
+    AND o.order_date BETWEEN ? AND ?
+WHERE p.product_id = ?
+GROUP BY p.product_id, p.name, p.category
+```
+
+### Business Rules
+
+- ✅ Uses `LEFT JOIN` + `COALESCE` so products with no sales return `0` rather than null
+- ✅ Returns 404 if `product_id` not found
+- ✅ Only delivered/shipped orders counted toward `units_sold` and `revenue`
+
+---
+
+## Endpoint 10: GET /franchise/search
+
+### Status: ✅ Implemented
+
+**Purpose:** Server-side search across customers and products, used by the `GlobalSearch` component.
+
+### Specification
+
+| Property | Value |
+|----------|-------|
+| **Method** | GET |
+| **Path** | `/franchise/search` |
+| **Parameters** | `query` (required), `limit` (optional) |
+| **Frontend** | `GlobalSearch` component (Navbar) |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Constraints |
+|-----------|------|----------|---------|-------------|
+| `query` | string | **Yes** | — | Minimum 2 characters |
+| `limit` | integer | No | 10 | 1–20 |
+
+### Response Schema
+
+```json
+{
+  "customers": [
+    {
+      "customer_id": "C001",
+      "name": "Alice Johnson",
+      "city": "Austin",
+      "state": "TX"
+    }
+  ],
+  "products": [
+    {
+      "product_id": "P001",
+      "name": "Wireless Headphones",
+      "category": "Electronics"
+    }
+  ]
+}
+```
+
+### SQL Queries
+
+**Customer search** (matches on `name`, `addr_city`, `addr_state`):
+```sql
+SELECT DISTINCT c.customer_id, c.name,
+       c.addr_city AS city, c.addr_state AS state
+FROM dim_customer c
+WHERE c.is_current = 1
+  AND (
+      LOWER(c.name)       LIKE LOWER(?)
+      OR LOWER(c.addr_city)  LIKE LOWER(?)
+      OR LOWER(c.addr_state) LIKE LOWER(?)
+  )
+ORDER BY c.name
+LIMIT ?
+```
+
+**Product search** (matches on `name`, `category`):
+```sql
+SELECT DISTINCT p.product_id, p.name, p.category
+FROM dim_product p
+WHERE LOWER(p.name)     LIKE LOWER(?)
+   OR LOWER(p.category) LIKE LOWER(?)
+ORDER BY p.name
+LIMIT ?
+```
+
+### Business Rules
+
+- ✅ Returns **HTTP 400** if `query` is fewer than 2 characters
+- ✅ Returns **HTTP 400** if `limit` is outside 1–20
+- ✅ Case-insensitive matching via `LOWER()`
+- ✅ `%query%` wildcard — matches anywhere in the field
+- ✅ Both customer and product results are independently limited
+- ✅ Filters `is_current = 1` on customer results
 
 ---
 
@@ -564,7 +785,7 @@ Open http://localhost:8000/docs
 #### Health & Auth Endpoints
 
 - [ ] **GET /health** returns 200 with database status
-- [ ] **GET /authorize** returns dev_user in development mode
+- [ ] **GET /authorize** returns `dev_user` in development mode
 
 #### Franchise Endpoints (No Parameters)
 
@@ -577,7 +798,7 @@ Open http://localhost:8000/docs
 - [ ] **GET /franchise/products** returns top 10 products by revenue
 - [ ] **GET /franchise/orders** returns 12 months of data
 - [ ] **GET /franchise/customers** returns top 20 customers
-- [ ] **GET /franchise/cities** returns revenue by location
+- [ ] **GET /franchise/cities** returns revenue by city/state
 
 **Test with custom date range (Q1 2022):**
 
@@ -585,6 +806,16 @@ Open http://localhost:8000/docs
 - [ ] **GET /franchise/orders?start=2022-01-01&end=2022-03-31** returns Jan-Mar data
 - [ ] **GET /franchise/customers?start=2022-01-01&end=2022-03-31** returns Q1 customers
 - [ ] **GET /franchise/cities?start=2022-01-01&end=2022-03-31** returns Q1 locations
+
+#### Detail & Search Endpoints
+
+- [ ] **GET /franchise/customer/{id}** returns single customer (test with a valid ID)
+- [ ] **GET /franchise/customer/INVALID** returns HTTP 404
+- [ ] **GET /franchise/product/{id}** returns single product (test with a valid ID)
+- [ ] **GET /franchise/product/INVALID** returns HTTP 404
+- [ ] **GET /franchise/search?query=ali** returns matching customers and products
+- [ ] **GET /franchise/search?query=a** returns HTTP 400 (query too short)
+- [ ] **GET /franchise/search?query=wireless&limit=5** returns max 5 results per category
 
 ### Testing via curl
 
@@ -609,6 +840,16 @@ curl "http://localhost:8000/franchise/customers?start=2022-01-01&end=2022-12-31"
 
 # Cities (with date filter)
 curl "http://localhost:8000/franchise/cities?start=2022-01-01&end=2022-12-31"
+
+# Single customer detail
+curl "http://localhost:8000/franchise/customer/C001"
+
+# Single product detail
+curl "http://localhost:8000/franchise/product/P001"
+
+# Search
+curl "http://localhost:8000/franchise/search?query=alice"
+curl "http://localhost:8000/franchise/search?query=wireless&limit=5"
 ```
 
 ### Testing via PowerShell
@@ -625,6 +866,13 @@ Invoke-RestMethod -Uri "http://localhost:8000/franchise/products?start=2022-01-0
 
 # Orders with date filter
 Invoke-RestMethod -Uri "http://localhost:8000/franchise/orders?start=2022-01-01&end=2022-12-31" | ConvertTo-Json
+
+# Single customer and product detail
+Invoke-RestMethod -Uri "http://localhost:8000/franchise/customer/C001" | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:8000/franchise/product/P001" | ConvertTo-Json
+
+# Search
+Invoke-RestMethod -Uri "http://localhost:8000/franchise/search?query=alice" | ConvertTo-Json
 ```
 
 ---
@@ -666,9 +914,12 @@ WHERE order_date BETWEEN ? AND ?
 - GET /franchise/orders
 - GET /franchise/customers
 - GET /franchise/cities
+- GET /franchise/customer/{id}
+- GET /franchise/product/{id}
 
 **Endpoint WITHOUT Date Filtering:**
 - GET /franchise/summary (always returns full dataset)
+- GET /franchise/search (not date-scoped — searches all current records)
 
 ### Customer Data Handling (SCD Type 2)
 
@@ -687,33 +938,31 @@ WHERE is_current = 1
 **Applies to:**
 - GET /franchise/customers
 - GET /franchise/cities
+- GET /franchise/customer/{id}
+- GET /franchise/search (customer results only)
 
-### Location Formatting
+### Location Fields
 
-**Format:** "City, State" (for US data)
+City and state are returned as **separate fields** (`city`, `state`) on all endpoints:
 
-**SQL Pattern:**
-```sql
-c.addr_city || ', ' || c.addr_state AS country
-```
-
-**Examples:**
-- "San Francisco, CA"
-- "New York, NY"
-- "Austin, TX"
-
-**Applies to:**
-- GET /franchise/customers (country column)
-- GET /franchise/cities (country column)
+| Endpoint | City field | State field |
+|----------|-----------|------------|
+| /franchise/customers | `city` | `state` |
+| /franchise/cities | `city` | `state` |
+| /franchise/customer/{id} | `city` | `state` |
+| /franchise/search | `city` | `state` |
 
 ### Top N Results
 
 | Endpoint | Limit | Sort |
 |----------|-------|------|
 | /franchise/products | TOP 10 | Revenue DESC |
-| /franchise/customers | TOP 20 | Total Revenue DESC |
+| /franchise/customers | TOP 20 | Total Spent DESC |
 | /franchise/cities | No limit | Revenue DESC |
 | /franchise/orders | No limit | Year, Month ASC |
+| /franchise/customer/{id} | 1 row | N/A |
+| /franchise/product/{id} | 1 row | N/A |
+| /franchise/search | `limit` per category (default 10, max 20) | Name ASC |
 
 ---
 
@@ -734,9 +983,10 @@ All endpoints return errors in this format:
 | Code | Status | Meaning | Example |
 |------|--------|---------|---------|
 | 200 | OK | Request successful | Valid query returned data |
-| 422 | Unprocessable Entity | Invalid parameters | Missing OAuth header |
+| 400 | Bad Request | Invalid query parameter | Search query too short |
+| 404 | Not Found | Resource not found | Unknown customer or product ID |
+| 422 | Unprocessable Entity | Invalid parameters | Missing OAuth header, bad date format |
 | 500 | Internal Server Error | Database or server error | Connection timeout |
-| 501 | Not Implemented | Endpoint stub (removed) | N/A - all implemented |
 | 503 | Service Unavailable | Health check degraded | Database offline |
 
 ### Common Error Scenarios
@@ -754,14 +1004,34 @@ All endpoints return errors in this format:
 
 #### Invalid Date Format
 
-**HTTP 500:**
+**HTTP 422:**
 ```json
 {
-  "detail": "Database error: invalid date format"
+  "detail": "Invalid date format. Use YYYY-MM-DD"
 }
 ```
 
-**Solution:** Use YYYY-MM-DD format for dates
+**Solution:** Use YYYY-MM-DD format for dates (enforced by regex on `/orders`, `/products`, `/customers`).
+
+#### Resource Not Found
+
+**HTTP 404:**
+```json
+{
+  "detail": "Customer C999 not found"
+}
+```
+
+**Solution:** Verify the ID exists in the database before requesting detail.
+
+#### Search Query Too Short
+
+**HTTP 400:**
+```json
+{
+  "detail": "Query must be at least 2 characters"
+}
+```
 
 #### OAuth Header Missing (Production)
 
@@ -866,41 +1136,35 @@ CLIENT_VALIDATION=Snowflake
 
 ### ✅ Implementation Complete
 
-All 7 API endpoints are now fully implemented and tested:
+All 10 API endpoints are fully implemented:
 
 1. ✅ **GET /health** - Service health monitoring
-2. ✅ **GET /authorize** - Authentication
+2. ✅ **GET /authorize** - SPCS OAuth authentication
 3. ✅ **GET /franchise/summary** - Overview statistics
-4. ✅ **GET /franchise/products** - Top 10 products
-5. ✅ **GET /franchise/orders** - Monthly order trends
-6. ✅ **GET /franchise/customers** - Top 20 customers
-7. ✅ **GET /franchise/cities** - Revenue by location
+4. ✅ **GET /franchise/orders** - Monthly order trends
+5. ✅ **GET /franchise/products** - Top 10 products by revenue
+6. ✅ **GET /franchise/customers** - Top 20 customers by spend
+7. ✅ **GET /franchise/cities** - Revenue by city/state
+8. ✅ **GET /franchise/customer/{id}** - Single customer detail
+9. ✅ **GET /franchise/product/{id}** - Single product detail
+10. ✅ **GET /franchise/search** - Full-text search
 
 ### Key Achievements
 
 - ✅ **FR-4 (REST API)** completely fulfilled
 - ✅ All business rules implemented correctly
 - ✅ Date range filtering on all relevant endpoints
-- ✅ Proper error handling
+- ✅ Proper error handling (400, 404, 422, 500, 503)
 - ✅ Backend abstraction (SQLite/Snowflake)
-- ✅ Response formatting matches PRD specifications
-- ✅ Ready for frontend integration
-- ✅ Ready for SPCS deployment
+- ✅ Detail and search endpoints support frontend modals and global search
 
 ### Files Modified
 
 **Backend:**
-- `backend/main.py` - All 5 franchise endpoints implemented
+- `backend/main.py` - All 10 endpoints implemented
 
 **Documentation:**
-- `docs/implementation-summary-endpoint.md` - Summary endpoint guide
-- `docs/implementation-all-endpoints.md` - Complete API guide
-
-### Total Lines of Code
-
-- **Implementation:** ~120 lines of SQL + Python
-- **Documentation:** ~1,500 lines across 2 markdown files
-- **Time Investment:** ~60 minutes total
+- `docs/implementation-all-endpoints.md` - This document
 
 ---
 
@@ -924,7 +1188,7 @@ All 7 API endpoints are now fully implemented and tested:
 
 ---
 
-**Implementation Status:** ✅ 100% Complete  
-**Date:** 2026-08-04  
-**Total Endpoints:** 7 (All working)  
-**Ready for:** Frontend Integration & SPCS Deployment
+**Implementation Status:** ✅ 100% Complete
+**Date:** 2026-08-04
+**Total Endpoints:** 10 (All working)
+**Ready for:** SPCS Deployment
