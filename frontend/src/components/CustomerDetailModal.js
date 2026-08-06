@@ -34,7 +34,7 @@ import { LineChart } from '@mui/x-charts/LineChart';
 import { PieChart } from '@mui/x-charts/PieChart';
 import ChartExportMenu from './ChartExportMenu';
 import { formatCompactCurrency, exportDataAsCSV } from '../utils/exportUtils';
-import { getOrders } from '../utils/api';
+import { getCustomerById } from '../utils/api';
 
 export default function CustomerDetailModal({ customer, open, onClose }) {
   const [orders, setOrders] = useState([]);
@@ -51,10 +51,9 @@ export default function CustomerDetailModal({ customer, open, onClose }) {
   const loadCustomerData = async () => {
     setLoading(true);
     try {
-      // Use existing orders endpoint - filter on frontend
-      const allOrders = await getOrders('2022-01-01', '2022-12-31');
-      // In real implementation, filter by customer_id if available in order data
-      setOrders(allOrders.slice(0, 10)); // Placeholder: show sample orders
+      // Fetch customer-specific data including monthly orders
+      const customerData = await getCustomerById(customer.customer_id, '2022-01-01', '2022-12-31');
+      setOrders(customerData.monthly_orders || []);
     } catch (error) {
       console.error('Error loading customer data:', error);
     } finally {
@@ -72,15 +71,11 @@ export default function CustomerDetailModal({ customer, open, onClose }) {
     { label: 'Member Since', value: '2022', icon: <CalendarTodayIcon />, color: '#9c27b0' }
   ];
 
-  // Sample data for charts (would come from API in real implementation)
-  const spendingData = [
-    { month: 'Jan', amount: 1200 },
-    { month: 'Feb', amount: 1800 },
-    { month: 'Mar', amount: 1500 },
-    { month: 'Apr', amount: 2200 },
-    { month: 'May', amount: 1900 },
-    { month: 'Jun', amount: 2500 }
-  ];
+  // Use actual customer order data for spending chart (reverse for chronological display)
+  const spendingData = [...orders].reverse().map(order => ({
+    month: order.month_name?.substring(0, 3) || '', // First 3 letters (Jan, Feb, etc.)
+    amount: order.revenue || 0
+  }));
 
   const categoryData = [
     { id: 0, label: 'Electronics', value: 35 },
@@ -205,12 +200,16 @@ export default function CustomerDetailModal({ customer, open, onClose }) {
               </TableRow>
             </TableHead>
             <TableBody>
-              {orders.map((order, index) => (
-                <TableRow key={index} hover>
-                  <TableCell>{order.month_name}</TableCell>
-                  <TableCell align="right">{formatCompactCurrency(order.revenue)}</TableCell>
-                </TableRow>
-              ))}
+              {orders.map((order, index) => {
+                // Extract year from month field (format: "2022-01")
+                const year = order.month ? order.month.split('-')[0] : '';
+                return (
+                  <TableRow key={index} hover>
+                    <TableCell>{order.month_name} {year}</TableCell>
+                    <TableCell align="right">{formatCompactCurrency(order.revenue)}</TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </TableContainer>
