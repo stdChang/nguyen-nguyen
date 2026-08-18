@@ -15,6 +15,10 @@
 
 set -e
 
+# Set your values here (or override with environment variables)
+REPO_URL="${REPO_URL:-se58322-snowflake-containers-adrianm.registry.snowflakecomputing.com/novacart_db/app/novacart_repository}"
+GROUP="${GROUP:-2}"
+
 if [ -z "$REPO_URL" ] || [ -z "$GROUP" ]; then
   echo "Error: REPO_URL and GROUP must be set."
   echo "  export REPO_URL=<your_repo_url>"
